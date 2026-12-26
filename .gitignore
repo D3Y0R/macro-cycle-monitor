@@ -1,0 +1,21 @@
+# Secrets: never commit your API keys
+.env
+backend/.env
+
+# Data saved by the app on each refresh (each user builds their own)
+backend/data/last_good/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Node / build output
+node_modules/
+frontend/dist/
+
+# OS / editor clutter
+.DS_Store
+.vscode/
+.idea/
