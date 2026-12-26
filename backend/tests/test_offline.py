@@ -34,6 +34,8 @@ def run() -> int:
 
     print("calendar before refresh")
     cal = c.get("/api/calendar").json()
+    fed27 = [e["date"] for e in cal["events"] if e["bank_id"] == "fed" and e["date"].startswith("2027")]
+    check(len(fed27) == 7 and "2027-10-27" not in fed27, "Fed: seven 2027 decisions, no strategy-only October meeting")
     check(len(cal["banks"]) == 8 and not cal["live"], "8 banks listed, not live yet")
 
     print("refresh")

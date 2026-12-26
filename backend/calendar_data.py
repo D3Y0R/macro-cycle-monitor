@@ -6,11 +6,13 @@ Every date below was copied from the central bank's own website on 20 Dec 2026
 needs a yearly update: add the 2028 dates when they are announced (usually mid-year).
 
 "date" is the day the DECISION IS ANNOUNCED (for two-day meetings: the second day).
+Meetings without a rate decision (the Fed's 26-27 Oct 2027 strategy meeting) are left out.
 "tags" mark what comes with the decision:
     SEP = Fed Summary of Economic Projections (the "dot plot")
     MPR = Monetary Policy Report / forecast round (BoE, BoC)
     SMP = RBA Statement on Monetary Policy (forecasts)
     OUTLOOK = BoJ Outlook for Economic Activity and Prices
+    CIF = SNB conditional inflation forecast (published at every assessment)
     PC  = press conference
 Announcement times are the banks' usual times, in local time.
 """
@@ -23,8 +25,9 @@ BANKS = [
         "announce": "14:00 New York time (20:00 Amsterdam); press conference 14:30",
         "after": "Minutes published 3 weeks after each meeting.",
         "source_url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
-        "note": "Each date is tentative until confirmed at the preceding meeting. "
-                "The 26-27 Oct meeting is also a Monetary Policy Strategy meeting.",
+        "note": "Seven decisions, per the Fed's revised schedule of 12 Nov 2026. The 26-27 Oct "
+                "meeting covers policy strategy only, with no rate decision, so it is not listed. "
+                "Each date is tentative until confirmed at the preceding meeting.",
         "meetings": [
             {"date": "2027-01-27", "days": "26-27 Jan", "tags": ["PC"]},
             {"date": "2027-03-17", "days": "16-17 Mar", "tags": ["PC", "SEP"]},
@@ -32,7 +35,6 @@ BANKS = [
             {"date": "2027-06-09", "days": "8-9 Jun", "tags": ["PC", "SEP"]},
             {"date": "2027-07-28", "days": "27-28 Jul", "tags": ["PC"]},
             {"date": "2027-09-15", "days": "14-15 Sep", "tags": ["PC", "SEP"]},
-            {"date": "2027-10-27", "days": "26-27 Oct", "tags": ["PC"]},
             {"date": "2027-11-17", "days": "16-17 Nov", "tags": ["PC", "SEP"]},
         ],
     },
@@ -118,7 +120,7 @@ BANKS = [
         "rate_name": "Cash rate target",
         "inflation_target": 2.5, "inflation_measure": "CPI inflation (target band 2-3%)",
         "announce": "14:30 Sydney time; media conference 15:30",
-        "after": "Minutes published about 4 weeks later.",
+        "after": "Minutes published two weeks later.",
         "source_url": "https://www.rba.gov.au/schedules-events/calendar/index.html",
         "note": "",
         "meetings": [
@@ -141,10 +143,10 @@ BANKS = [
         "source_url": "https://www.snb.ch/en/services-events/digital-services/event-schedule",
         "note": "",
         "meetings": [
-            {"date": "2027-03-18", "days": "18 Mar", "tags": ["PC"]},
-            {"date": "2027-06-24", "days": "24 Jun", "tags": ["PC"]},
-            {"date": "2027-09-23", "days": "23 Sep", "tags": ["PC"]},
-            {"date": "2027-12-16", "days": "16 Dec", "tags": ["PC"]},
+            {"date": "2027-03-18", "days": "18 Mar", "tags": ["PC", "CIF"]},
+            {"date": "2027-06-24", "days": "24 Jun", "tags": ["PC", "CIF"]},
+            {"date": "2027-09-23", "days": "23 Sep", "tags": ["PC", "CIF"]},
+            {"date": "2027-12-16", "days": "16 Dec", "tags": ["PC", "CIF"]},
         ],
     },
     {
@@ -167,4 +169,5 @@ TAG_LABELS = {
     "SMP": "Statement on Monetary Policy (new forecasts)",
     "OUTLOOK": "Outlook Report (new forecasts)",
     "PROJ": "New staff macroeconomic projections",
+    "CIF": "Conditional inflation forecast (new forecasts)",
 }
