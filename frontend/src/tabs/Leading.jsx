@@ -111,7 +111,7 @@ export default function Leading({ raw, usingMock }) {
         <Card key={k}>
           <Title sub={`OECD, amplitude-adjusted, monthly · ${s}`}>{t}</Title>
           <ResponsiveContainer width="100%" height={240}>
-            <LineChart data={lines[k]} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
+            <LineChart data={lines[k]} margin={{ top: 8, right: 22, bottom: 0, left: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={UI.grid} vertical={false} />
               <XAxis dataKey="date" tick={{ fill: UI.text4, fontSize: 11 }} tickLine={false} minTickGap={32} />
               <YAxis tick={{ fill: UI.text4, fontSize: 11 }} tickLine={false} axisLine={false} width={44} domain={["auto", "auto"]} />

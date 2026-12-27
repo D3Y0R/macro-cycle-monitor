@@ -5,6 +5,9 @@ backend/.env
 # Data saved by the app on each refresh (each user builds their own)
 backend/data/last_good/
 
+# Data files of the public web version (GitHub builds them every day)
+frontend/public/data/
+
 # Python
 __pycache__/
 *.pyc

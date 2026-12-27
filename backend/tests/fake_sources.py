@@ -53,6 +53,9 @@ CURVE_LEVELS = {"DGS1MO": 4.31, "DGS3MO": 4.36, "DGS6MO": 4.60, "DGS1": 4.73, "D
                 "DGS5": 4.80, "DGS7": 4.90, "DGS10": 4.99, "DGS20": 5.25, "DGS30": 5.20}
 
 
+FRED_REFUSES: set = set()  # series ids that answer with an error
+
+
 def fred(request: httpx.Request) -> httpx.Response:
     q = request.url.params
     if request.url.path.endswith("/releases/dates"):
@@ -61,8 +64,15 @@ def fred(request: httpx.Request) -> httpx.Response:
                  "H.4.1 Factors Affecting Reserve Balances"]
         rel = [{"release_id": i, "release_name": n, "date": (TODAY + timedelta(days=5 + 9 * i)).isoformat()}
                for i, n in enumerate(names)]
-        return httpx.Response(200, json={"release_dates": rel})
+        # FRED also lists hundreds of small releases per week, which come first in date order
+        filler = [{"release_id": 500 + i, "release_name": f"Small daily release {i % 60}",
+                   "date": (TODAY + timedelta(days=i // 300)).isoformat()} for i in range(1200)]
+        rows, offset = filler + rel, int(q.get("offset", 0))
+        return httpx.Response(200, json={"count": len(rows), "offset": offset, "limit": 1000,
+                                         "release_dates": rows[offset:offset + min(int(q["limit"]), 1000)]})
     sid = q["series_id"]
+    if sid in FRED_REFUSES:
+        return httpx.Response(400, json={"error_message": "Bad Request."})
     start = date.fromisoformat(q["observation_start"])
     obs = []
     if sid in CURVE_LEVELS:
@@ -331,8 +341,13 @@ def ecb(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, text="\n".join(lines))
 
 
+ALL_DOWN = False  # every source answers "service unavailable"
+
+
 def router(request: httpx.Request) -> httpx.Response:
     host = request.url.host
+    if ALL_DOWN:
+        return httpx.Response(503)
     if "stlouisfed" in host:
         return fred(request)
     if "worldbank" in host:

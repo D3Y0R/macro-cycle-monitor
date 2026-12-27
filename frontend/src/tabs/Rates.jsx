@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { BANKS, SERIES, UI } from "../config";
+import { BANKS, PERSONAL_USE_ONLY, SERIES, UI, WEB } from "../config";
 import { Card, ChartTooltip, Empty, Label, Note, Pill, Title } from "../components/ui";
 import { fmt, latest, signed, valueDaysAgo } from "../lib/data";
+import { usePhone } from "../lib/media";
 
 const US_MATS = ["1M", "3M", "6M", "1Y", "2Y", "3Y", "5Y", "7Y", "10Y", "20Y", "30Y"];
 const EA_MATS = ["3M", "6M", "1Y", "2Y", "3Y", "5Y", "7Y", "10Y", "15Y", "20Y", "30Y"];
@@ -67,6 +68,7 @@ function CurveChart({ title, sub, curve, mats }) {
 
 export default function Rates({ raw, scores, usingMock }) {
   const [years, setYears] = useState(10);
+  const phone = usePhone();
   const fred = raw?.fred || {}, bis = raw?.bis || {}, mkts = raw?.oecd?.markets || {};
 
   const spreadRows = useMemo(() => {
@@ -106,7 +108,7 @@ export default function Rates({ raw, scores, usingMock }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(380px, 1fr))", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(380px, 100%), 1fr))", gap: 16 }}>
         <CurveChart title="US Treasury yield curve" curve={fred.us_curve} mats={US_MATS}
           sub="Yield by time to maturity (FRED, daily). A curve that slopes up is normal; an inverted curve (short rates above long) has preceded most US recessions." />
         <CurveChart title="Euro-area yield curve (AAA governments)" curve={raw?.ecb?.ea_curve} mats={EA_MATS}
@@ -129,7 +131,7 @@ export default function Rates({ raw, scores, usingMock }) {
               <Line dataKey="s3" stroke={SERIES[1]} strokeWidth={1.6} dot={false} isAnimationActive={false} />
             </LineChart>
           </ResponsiveContainer>
-        ) : <Note>Needs FRED (add your key in backend/.env).</Note>}
+        ) : <Note>{WEB ? "Not available today." : "Needs FRED (add your key in backend/.env)."}</Note>}
         <div style={{ display: "flex", gap: 16, fontSize: 11, color: UI.text2 }}>
           <span><span style={{ display: "inline-block", width: 14, height: 3, background: SERIES[0], marginRight: 6, verticalAlign: "middle" }} />10Y − 2Y</span>
           <span><span style={{ display: "inline-block", width: 14, height: 3, background: SERIES[1], marginRight: 6, verticalAlign: "middle" }} />10Y − 3M</span>
@@ -145,7 +147,7 @@ export default function Rates({ raw, scores, usingMock }) {
           <div style={{ display: "flex", gap: 6 }}>{[5, 10, 25].map((y) => <Pill key={y} active={years === y} onClick={() => setYears(y)}>{y}Y</Pill>)}</div>
         </div>
         <ResponsiveContainer width="100%" height={280}>
-          <LineChart data={policyRows} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
+          <LineChart data={policyRows} margin={{ top: 8, right: 22, bottom: 0, left: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke={UI.grid} vertical={false} />
             <XAxis dataKey="date" tick={{ fill: UI.text4, fontSize: 11 }} tickLine={false} minTickGap={40} />
             <YAxis tick={{ fill: UI.text4, fontSize: 11 }} tickLine={false} axisLine={false} width={40} tickFormatter={(v) => `${v}%`} />
@@ -163,17 +165,19 @@ export default function Rates({ raw, scores, usingMock }) {
         <Title sub="Latest available values. Real policy rate = policy rate minus latest inflation (positive = restrictive). Slope = 10-year minus 3-month rate.">
           Interest rates across countries</Title>
         <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-            <thead><tr>{["Central bank", "Policy rate", "3-month rate", "10-year yield", "Curve slope", "Real policy rate"].map((h, i) => (
-              <th key={h} style={{ textAlign: i ? "right" : "left", color: UI.text4, fontWeight: 500, padding: "6px 8px", borderBottom: `1px solid ${UI.border}` }}>{h}</th>))}</tr></thead>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: phone ? 11 : 12, whiteSpace: phone ? "nowrap" : undefined }}>
+            <thead><tr>{(phone ? ["Bank", "Policy", "3M", "10Y", "Slope", "Real"]
+              : ["Central bank", "Policy rate", "3-month rate", "10-year yield", "Curve slope", "Real policy rate"]).map((h, i) => (
+              <th key={h} style={{ textAlign: i ? "right" : "left", color: phone ? UI.text3 : UI.text4, fontWeight: 500, padding: phone ? "6px 0 6px 6px" : "6px 8px", borderBottom: `1px solid ${UI.border}` }}>{h}</th>))}</tr></thead>
             <tbody>{table.map(({ b, pol, r3, r10, slope, real }) => (
               <tr key={b.id}>
-                <td style={{ padding: "7px 8px", color: "#cbd5e1" }}><span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 4, background: b.color, marginRight: 8 }} />{b.label}</td>
+                <td style={{ padding: phone ? "8px 0 8px 6px" : "7px 8px", color: "#cbd5e1" }}><span style={{ display: "inline-block",
+                  width: 8, height: 8, borderRadius: 4, background: b.color, marginRight: phone ? 5 : 8 }} />{phone ? b.short : b.label}</td>
                 {[pol, r3, r10].map((x, i) => (
-                  <td key={i} style={{ textAlign: "right", fontFamily: UI.mono, color: UI.text }}>{x ? `${fmt(x.value, 2)}%` : "—"}
+                  <td key={i} style={{ textAlign: "right", paddingLeft: phone ? 6 : 0, fontFamily: UI.mono, color: UI.text }}>{x ? `${fmt(x.value, 2)}%` : "—"}
                     <div style={{ fontSize: 9, color: UI.text4 }}>{x?.date}</div></td>))}
-                <td style={{ textAlign: "right", fontFamily: UI.mono, color: slope == null ? UI.text4 : slope < 0 ? "#f87171" : UI.text }}>{slope == null ? "—" : `${signed(slope, 2)}pp`}</td>
-                <td style={{ textAlign: "right", fontFamily: UI.mono, color: UI.text }}>{real == null ? "—" : `${signed(real, 2)}%`}</td>
+                <td style={{ textAlign: "right", paddingLeft: phone ? 6 : 0, fontFamily: UI.mono, color: slope == null ? UI.text4 : slope < 0 ? "#f87171" : UI.text }}>{slope == null ? "—" : `${signed(slope, 2)}${phone ? "" : "pp"}`}</td>
+                <td style={{ textAlign: "right", paddingLeft: phone ? 6 : 0, fontFamily: UI.mono, color: UI.text }}>{real == null ? "—" : `${signed(real, 2)}%`}</td>
               </tr>))}
             </tbody>
           </table>
@@ -181,9 +185,9 @@ export default function Rates({ raw, scores, usingMock }) {
         <Note>US 3-month and 10-year from the daily Treasury curve; others from the OECD (monthly averages). A date months old means the source has stopped updating that series.</Note>
       </Card>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(380px, 1fr))", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(380px, 100%), 1fr))", gap: 16 }}>
         {[["hy_spread", "US high-yield credit spread", "Extra yield on junk bonds over Treasuries. Spikes mark financial stress (2008, 2020)."],
-          ["breakeven_10y", "US 10-year breakeven inflation", "The inflation rate bond markets expect over the next 10 years."]].map(([k, t, s], i) => (
+          ["breakeven_10y", "US 10-year breakeven inflation", "The inflation rate bond markets expect over the next 10 years."]].filter(([k]) => !(WEB && PERSONAL_USE_ONLY.includes(k))).map(([k, t, s]) => (
           <Card key={k}>
             <Title sub={s}>{t}</Title>
             <ResponsiveContainer width="100%" height={180}>
@@ -192,7 +196,7 @@ export default function Rates({ raw, scores, usingMock }) {
                 <XAxis dataKey="date" tick={{ fill: UI.text4, fontSize: 10 }} tickLine={false} minTickGap={40} tickFormatter={(d) => d.slice(0, 4)} />
                 <YAxis tick={{ fill: UI.text4, fontSize: 10 }} tickLine={false} axisLine={false} width={36} domain={["auto", "auto"]} />
                 <Tooltip content={<ChartTooltip unit="%" nameOf={() => t} />} />
-                <Line dataKey="v" stroke={SERIES[i === 0 ? 7 : 3]} strokeWidth={2} dot={false} isAnimationActive={false} />
+                <Line dataKey="v" stroke={SERIES[k === "hy_spread" ? 7 : 3]} strokeWidth={2} dot={false} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>
           </Card>

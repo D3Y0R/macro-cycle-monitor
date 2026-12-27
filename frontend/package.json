@@ -5,9 +5,12 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:web": "vite build --mode web --base ./",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource/dm-sans": "^6.0.0",
+    "@fontsource/space-mono": "^6.0.0",
     "d3-geo": "^3.1.2",
     "i18n-iso-countries": "^7.14.0",
     "react": "^18.3.1",

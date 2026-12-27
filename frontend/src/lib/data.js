@@ -1,5 +1,11 @@
 import { useCallback, useState } from "react";
-import { INDICATORS, SERIES } from "../config";
+import { API_BASE, INDICATORS, SERIES, WEB } from "../config";
+
+/** Load one endpoint: from the backend, or from the daily data files in the public web version.
+ *  "/raw/fred" -> /api/raw/fred  or  ./data/raw-fred.json. Returns null when it can't be read. */
+export const getJSON = (path) =>
+  fetch(WEB ? `./data/${path.slice(1).replace("/", "-")}.json` : `${API_BASE}${path}`)
+    .then((r) => (r.ok ? r.json() : null)).catch(() => null);
 
 /** The real series for one indicator + region from the backend payloads, or [] (newest first). */
 export function realSeries(raw, indicatorId, region) {
@@ -66,6 +72,22 @@ export function signed(v, digits = 1) {
 }
 
 export const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 86400000);
+
+/** Recount the calendar from today's date on this device, so countdowns stay right in every
+ *  time zone and also when the data itself is a day (or a week) old. */
+export function withToday(cal, now = new Date()) {
+  if (!cal) return cal;
+  const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+  return {
+    ...cal, today,
+    banks: cal.banks.map((b) => {
+      const next = b.meetings.find((m) => m.date >= today) || null;
+      return { ...b, next_meeting: next, days_until: next ? daysBetween(today, next.date) : null };
+    }),
+    events: cal.events.map((e) => ({ ...e, upcoming: e.date >= today })),
+    us_releases: (cal.us_releases || []).filter((r) => r.date >= today),
+  };
+}
 
 /**
  * Colour slots that FOLLOW THE ENTITY: a region keeps its colour while it stays selected;

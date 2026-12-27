@@ -7,6 +7,11 @@
 // Relative path: Vite's dev proxy (vite.config.js) and nginx (Docker) forward /api to the backend.
 export const API_BASE = "/api";
 
+// The public web version (npm run build:web) is the same dashboard without a backend: it reads
+// data files that GitHub rebuilds once a day (backend/export_site.py, .github/workflows/site.yml).
+export const WEB = import.meta.env.MODE === "web";
+export const REPO_URL = import.meta.env.VITE_REPO_URL || "";
+
 export const REGIONS = {
   world:    { label: "Global",          flag: "🌍", group: "Global" },
   dm:       { label: "Dev. Markets",    flag: "📈", group: "Global" },
@@ -178,6 +183,10 @@ export const INDICATORS = {
   gross_savings:     { group: "External", label: "Gross national savings", unit: "% GDP", source: "wb", freq: "A", good: null,
     def: "National income not consumed.", why: "High savers (China, Germany) fund deficit countries; imbalances matter for currencies." },
 };
+// Licensed for personal use only, so the public web version leaves them out (see backend/connectors/fred.py).
+export const PERSONAL_USE_ONLY = ["hy_spread", "consumer_sentiment"];
+if (WEB) PERSONAL_USE_ONLY.forEach((id) => delete INDICATORS[id]);
+
 export const INDICATOR_GROUPS = [...new Set(Object.values(INDICATORS).map((i) => i.group))];
 
 // ── Abbreviations used anywhere in the dashboard ─────────────────────────────

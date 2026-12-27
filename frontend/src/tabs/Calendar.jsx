@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { BANKS, UI } from "../config";
 import { Card, Empty, Label, Note, Pill, Title } from "../components/ui";
 import { fmt, signed } from "../lib/data";
+import { usePhone } from "../lib/media";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const colorOf = (id) => BANKS.find((b) => b.id === id)?.color || UI.text3;
@@ -19,14 +20,14 @@ function Lean({ signal }) {
   );
 }
 
-function BankCard({ b, tagLabels, onPick }) {
+function BankCard({ b, tagLabels, onPick, phone }) {
   const last = b.recent_changes?.[0];
   const nm = b.next_meeting;
   return (
-    <Card style={{ padding: 16, borderTop: `3px solid ${colorOf(b.id)}` }}>
+    <Card style={{ padding: phone ? 12 : 16, borderTop: `3px solid ${colorOf(b.id)}` }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
         <span style={{ fontWeight: 700, color: UI.text }}>{b.short}</span>
-        <span style={{ fontSize: 10, color: UI.text4 }}>{b.name}</span>
+        {!phone && <span style={{ fontSize: 10, color: UI.text4 }}>{b.name}</span>}
       </div>
       {nm ? (
         <div onClick={() => onPick({ bank: b, meeting: nm })} style={{ cursor: "pointer", margin: "10px 0" }}>
@@ -54,6 +55,12 @@ function BankCard({ b, tagLabels, onPick }) {
 export default function Calendar({ calendar, onRefreshCalendar }) {
   const [hidden, setHidden] = useState({});
   const [pick, setPick] = useState(null);
+  const phone = usePhone();
+  const details = useRef(null);
+  const choose = (p) => {
+    setPick(p);
+    if (phone) details.current?.scrollIntoView({ behavior: "smooth", block: "center" }); // the details sit further down
+  };
   const today = calendar?.today;
 
   const months = useMemo(() => {
@@ -77,26 +84,26 @@ export default function Calendar({ calendar, onRefreshCalendar }) {
       {!calendar.live && <Card style={{ padding: 12, fontSize: 12, color: "#fb923c" }}>
         Meeting dates are shown; current rates and market signals appear after REFRESH DATA.</Card>}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: 12 }}>
-        {banks.map((b) => <BankCard key={b.id} b={b} tagLabels={calendar.tag_labels} onPick={setPick} />)}
+      <div style={{ display: "grid", gridTemplateColumns: phone ? "repeat(2, minmax(0, 1fr))" : "repeat(auto-fill, minmax(230px, 1fr))", gap: phone ? 8 : 12 }}>
+        {banks.map((b) => <BankCard key={b.id} b={b} tagLabels={calendar.tag_labels} onPick={choose} phone={phone} />)}
       </div>
 
       <Card>
         <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-          <Title sub="Decision announcement days for the next 12 months. Click a date for details.">Decision timeline</Title>
+          <Title sub="Decision announcement days for the next 12 months. Choose a date for details.">Decision timeline</Title>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {BANKS.filter((b) => b.id !== "pboc").map((b) => <Pill key={b.id} active={!hidden[b.id]} color={b.color}
               onClick={() => setHidden({ ...hidden, [b.id]: !hidden[b.id] })}>{b.short}</Pill>)}
           </div>
         </div>
         <div style={{ overflowX: "auto" }}>
-          <div style={{ display: "grid", gridTemplateColumns: `70px repeat(${months.length}, minmax(52px, 1fr))`, minWidth: 760, fontSize: 11 }}>
-            <div />
+          <div style={{ display: "grid", gridTemplateColumns: `${phone ? 58 : 70}px repeat(${months.length}, minmax(52px, 1fr))`, minWidth: 760, fontSize: 11 }}>
+            <div style={PINNED} />
             {months.map((mo, i) => <div key={mo.key} style={{ textAlign: "center", color: i === 0 ? UI.accent : UI.text3,
               padding: "4px 0", borderBottom: `1px solid ${UI.border}`, fontFamily: UI.mono }}>{MONTHS[mo.m]}{mo.m === 0 || i === 0 ? ` '${String(mo.y).slice(2)}` : ""}</div>)}
             {BANKS.filter((b) => b.id !== "pboc" && !hidden[b.id]).map((b) => (
               <Row key={b.id} b={b} months={months} events={calendar.events.filter((e) => e.bank_id === b.id)}
-                today={today} sel={sel} onPick={(m) => setPick({ bank: calendar.banks.find((x) => x.id === b.id), meeting: m })} />
+                today={today} sel={sel} onPick={(m) => choose({ bank: calendar.banks.find((x) => x.id === b.id), meeting: m })} />
             ))}
           </div>
         </div>
@@ -104,9 +111,9 @@ export default function Calendar({ calendar, onRefreshCalendar }) {
           Faded = already happened. Tags: {Object.entries(calendar.tag_labels).map(([k, v]) => `${k} = ${v}`).join(" · ")}</Note>
       </Card>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(360px, 100%), 1fr))", gap: 16 }}>
         {sel?.bank && (
-          <Card style={{ borderLeft: `3px solid ${colorOf(sel.bank.id)}` }}>
+          <div ref={details}><Card style={{ borderLeft: `3px solid ${colorOf(sel.bank.id)}` }}>
             <Label>Selected decision</Label>
             <div style={{ fontSize: 18, fontWeight: 700, color: UI.text }}>{sel.bank.name}</div>
             <div style={{ fontSize: 14, color: UI.text2, marginBottom: 12 }}>{nice(sel.meeting.date)} · meeting {sel.meeting.days}</div>
@@ -120,11 +127,14 @@ export default function Calendar({ calendar, onRefreshCalendar }) {
                 <span style={{ color: UI.text4 }}>{k}</span><span style={{ color: "#cbd5e1", lineHeight: 1.5 }}>{v}</span>
               </div>))}
             <div style={{ fontSize: 12, marginTop: 10, color: UI.text2 }}><Lean signal={sel.bank.market_signal} /></div>
+            {sel.bank.market_signal && <div style={{ fontSize: 11, color: UI.text3, marginTop: 4 }}>{sel.bank.market_signal.instrument}:{" "}
+              {fmt(sel.bank.market_signal.market_rate, 2)}% ({sel.bank.market_signal.market_as_of})
+              {sel.bank.policy_rate && <> vs {sel.bank.policy_rate_proxy ? "stand-in" : "policy"} rate {fmt(sel.bank.policy_rate.value, 2)}%</>}</div>}
             {sel.bank.recent_changes?.length > 0 && (
               <div style={{ fontSize: 11, color: UI.text3, marginTop: 8 }}>Recent moves: {sel.bank.recent_changes.slice(0, 4)
                 .map((c) => `${c.date} ${signed(c.bps, 0)}bp → ${fmt(c.to, 2)}%`).join(" · ")}</div>)}
             {sel.bank.source_url && <Note>Official schedule: <a href={sel.bank.source_url} target="_blank" rel="noreferrer" style={{ color: UI.accent }}>{new URL(sel.bank.source_url).hostname}</a></Note>}
-          </Card>
+          </Card></div>
         )}
         <Card>
           <Title sub="Next 90 days, from the FRED release calendar. These are the numbers that move rate expectations.">Upcoming US data releases</Title>
@@ -132,7 +142,8 @@ export default function Calendar({ calendar, onRefreshCalendar }) {
             <div key={i} style={{ display: "grid", gridTemplateColumns: "130px 1fr", fontSize: 12, padding: "5px 0", borderBottom: `1px solid ${UI.bg}` }}>
               <span style={{ color: UI.text2, fontFamily: UI.mono }}>{nice(r.date).replace(/ \d{4}$/, "")}</span>
               <span style={{ color: UI.text }} title={r.official_name}>{r.label}</span>
-            </div>)) : <Note>{calendar.us_releases_error ? `Not available: ${calendar.us_releases_error}` : "Appears after REFRESH DATA (needs your FRED key)."}</Note>}
+            </div>)) : <Note>{calendar.us_releases_error ? `Not available: ${calendar.us_releases_error}`
+              : calendar.live ? "FRED returned no upcoming release dates at the last update." : "Appears after REFRESH DATA (needs your FRED key)."}</Note>}
         </Card>
       </div>
 
@@ -150,10 +161,13 @@ export default function Calendar({ calendar, onRefreshCalendar }) {
   );
 }
 
+// The bank names stay in view while the timeline is swiped sideways
+const PINNED = { position: "sticky", left: 0, zIndex: 1, background: UI.card };
+
 function Row({ b, months, events, today, sel, onPick }) {
   return (
     <>
-      <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 0", color: UI.text, fontWeight: 600 }}>
+      <div style={{ ...PINNED, display: "flex", alignItems: "center", gap: 6, padding: "8px 0", color: UI.text, fontWeight: 600 }}>
         <span style={{ width: 8, height: 8, borderRadius: 4, background: b.color }} />{b.short}
       </div>
       {months.map((mo) => {

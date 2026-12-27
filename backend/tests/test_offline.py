@@ -4,6 +4,7 @@ End-to-end offline test: full refresh on fake data, then check every endpoint.
     cd backend
     python -m tests.test_offline
 """
+import json
 import os
 import sys
 import tempfile
@@ -64,6 +65,7 @@ def run() -> int:
     check(raw["bis"]["us"]["policy_rate_changes"], "BIS rate decisions detected")
     check(raw["fred"]["releases"]["events"] and all("H.4.1" not in e["official_name"] for e in raw["fred"]["releases"]["events"]),
           "US release calendar filtered to watched releases")
+    check(len({e["label"] for e in raw["fred"]["releases"]["events"]}) == 5, "watched releases found beyond FRED's 1000-row limit")
 
     geo = c.get("/api/geo").json()
     check(len(geo["indicators"]) >= 10 and "EURO" not in geo["indicators"]["gdp_growth"], "geo: countries only, no groups")
@@ -167,6 +169,40 @@ def run() -> int:
     s2 = c.get("/api/cycle-scores")
     check(s2.status_code == 200 and len(s2.json()["scores"]) == 11, "scores available right after restart, before any refresh")
     check(any("Showing data saved" in n for n in c.get("/api/health").json()["notes"]), "health note says data is from the saved copy")
+
+    print("FRED refuses one series: the error is reported without the API key")
+    fake_sources.FRED_REFUSES = {"UNRATE"}
+    c.post("/api/refresh")
+    text = c.get("/api/raw/fred").text
+    check("HTTPStatusError" in text and "api_key=***" in text, "the refused series says why")
+    check("offline-test" not in text + c.get("/api/health").text, "the key appears nowhere in the answers")
+    check("offline-test" not in (main.LAST_GOOD / "fred.json").read_text(), "nor in the saved copy")
+    fake_sources.FRED_REFUSES = set()
+
+    print("Public web version: data files")
+    import export_site
+    from connectors.fred import PERSONAL_USE_ONLY
+    site = Path(tempfile.mkdtemp(prefix="dashboard-site-")) / "data"
+    check(export_site.build(site) == 0, "export succeeds")
+    files = {p.stem: p.read_text() for p in site.glob("*.json")}
+    check(set(files) == {"health", "cycle-scores", "calendar", "methodology", "geo", *(f"raw-{k}" for k in main.SOURCES)},
+          "one file for every endpoint the frontend reads")
+    fred, scores = json.loads(files["raw-fred"]), json.loads(files["cycle-scores"])["scores"]
+    used = {i["key"] for s in scores.values() for kind in s["inputs"].values() for i in kind}
+    check(not set(PERSONAL_USE_ONLY) & set(fred) and not set(PERSONAL_USE_ONLY) & used,
+          "series licensed for personal use are absent from the data and from the scores")
+    check(fred["cpi_yoy"]["data"] and scores["us"]["monetary_score"] is not None, "all other US data is there")
+    check(not any("offline-test" in t for t in files.values()), "the FRED key is in none of the files")
+
+    print("Public web version: every source down -> yesterday's site must survive")
+    for p in main.LAST_GOOD.glob("*.json"):
+        p.unlink()
+    main.cache.clear()
+    before = {p: p.stat().st_mtime_ns for p in site.glob("*.json")}
+    fake_sources.ALL_DOWN = True
+    check(export_site.build(site) == 1, "export stops with an error")
+    check(before == {p: p.stat().st_mtime_ns for p in site.glob("*.json")}, "no file was touched")
+    fake_sources.ALL_DOWN = False
     print("\nRESULT:", "ALL PASSED" if not failures else f"{len(failures)} FAILED")
     return 1 if failures else 0
 

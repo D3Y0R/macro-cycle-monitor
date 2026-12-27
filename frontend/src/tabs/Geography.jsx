@@ -7,6 +7,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { DIV, INDICATORS, SEQ, UI, regionName } from "../config";
 import { Card, ChartTooltip, Empty, Label, Note, Pill, Select } from "../components/ui";
 import { fmt } from "../lib/data";
+import { usePhone } from "../lib/media";
 
 // Indicators available for every country (IMF). "diverging" = zero is meaningful.
 const MAP_INDICATORS = [
@@ -27,6 +28,9 @@ const COUNTRIES = feature(world, world.objects.countries).features
   .map((f) => ({ ...f, iso3: isoCountries.numericToAlpha3(String(f.id).padStart(3, "0")), d: path(f) }));
 // Country names from the map file: used when the data source sends no names (IMF SDMX fallback)
 const ATLAS_NAMES = Object.fromEntries(COUNTRIES.filter((c) => c.iso3).map((c) => [c.iso3, c.properties.name]));
+// ...and the browser's own list for countries too small to be on this map (St. Lucia, Malta, Singapore...)
+const SMALL = new Intl.DisplayNames(["en"], { type: "region" });
+const smallName = (iso3) => { const a2 = isoCountries.alpha3ToAlpha2(iso3); return a2 ? SMALL.of(a2) : iso3; };
 
 function hexToRgb(h) { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
 function mix(a, b, t) {
@@ -51,6 +55,7 @@ export default function Geography({ geo, raw, usingMock, loading }) {
   const [year, setYear] = useState(thisYear - 1);
   const [hover, setHover] = useState(null);
   const [picked, setPicked] = useState("USA");
+  const phone = usePhone();
 
   const byCountry = useMemo(() => {
     const src = geo?.indicators?.[sourceKey] || {};
@@ -82,7 +87,7 @@ export default function Geography({ geo, raw, usingMock, loading }) {
   if (usingMock) return <Empty>The world map uses live IMF data for ~190 countries. Click REFRESH DATA to load it.</Empty>;
   if (loading || !geo) return <Empty>Loading country data…</Empty>;
 
-  const names = { ...ATLAS_NAMES, ...(geo.names || {}) };
+  const names = { ...Object.fromEntries(Object.keys(byCountry).map((iso) => [iso, smallName(iso)])), ...ATLAS_NAMES, ...(geo.names || {}) };
   const ranked = Object.entries(values).sort((a, b) => b[1] - a[1]);
   const pickedSeries = Object.entries(byCountry[picked] || {}).map(([date, v]) => ({ date, [picked]: v }))
     .sort((a, b) => a.date.localeCompare(b.date));
@@ -103,7 +108,7 @@ export default function Geography({ geo, raw, usingMock, loading }) {
         </div>
         <div style={{ fontSize: 12, color: UI.text2, marginBottom: 6 }}>{ind.def || label}</div>
 
-        <div style={{ position: "relative" }}>
+        <div style={{ position: "relative", margin: phone ? "0 -10px" : 0 }}>
           <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }}
             role="img" aria-label={`World map of ${label}, ${yr}`} onMouseLeave={() => setHover(null)}>
             <defs>
@@ -121,14 +126,15 @@ export default function Geography({ geo, raw, usingMock, loading }) {
                   style={{ cursor: v != null ? "pointer" : "default" }}
                   onMouseMove={(e) => {
                     const box = e.currentTarget.ownerSVGElement.getBoundingClientRect();
-                    setHover({ iso: c.iso3, name: names[c.iso3] || c.properties.name, x: e.clientX - box.left, y: e.clientY - box.top });
+                    setHover({ iso: c.iso3, name: names[c.iso3] || c.properties.name, y: e.clientY - box.top,
+                      x: Math.max(0, Math.min(e.clientX - box.left + 14, box.width - 170)) }); // never past the right edge
                   }}
                   onClick={() => v != null && setPicked(c.iso3)} />
               );
             })}
           </svg>
           {hover && (
-            <div style={{ position: "absolute", left: Math.min(hover.x + 14, 700), top: hover.y + 10, pointerEvents: "none",
+            <div style={{ position: "absolute", left: hover.x, top: hover.y + 10, maxWidth: 170, pointerEvents: "none",
               background: UI.card, border: `1px solid ${UI.border}`, borderRadius: 8, padding: "8px 12px", fontSize: 12 }}>
               <div style={{ color: UI.text, fontWeight: 600 }}>{hover.name}</div>
               <div style={{ color: UI.text2, fontFamily: UI.mono }}>{hv != null ? `${fmt(hv, 1)} ${unit}` : "no data"}</div>
@@ -144,21 +150,24 @@ export default function Geography({ geo, raw, usingMock, loading }) {
         {/* legend */}
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 8, fontSize: 11, color: UI.text3, flexWrap: "wrap" }}>
           <span>{fmt(meta.diverging ? -Math.max(Math.abs(lo), Math.abs(hi)) : lo, 1)}</span>
-          <div style={{ width: 220, height: 10, borderRadius: 3, background: meta.diverging
+          <div style={{ width: phone ? 130 : 220, height: 10, borderRadius: 3, background: meta.diverging
             ? `linear-gradient(90deg, ${DIV.neg}, ${DIV.mid}, ${DIV.pos})` : `linear-gradient(90deg, ${SEQ.join(",")})` }} />
           <span>{fmt(meta.diverging ? Math.max(Math.abs(lo), Math.abs(hi)) : hi, 1)} {unit}</span>
-          <span style={{ display: "flex", alignItems: "center", gap: 4, marginLeft: 12 }}>
+          <span style={{ display: "flex", alignItems: "center", gap: 4, marginLeft: phone ? 0 : 12 }}>
             <svg width="14" height="10"><rect width="14" height="10" rx="2" fill="url(#nodata)" stroke="#334155" /></svg>no data</span>
-          <span style={{ color: UI.text4 }}>· colours capped at the 5th-95th percentile · click a country for its history</span>
+          <span style={{ color: UI.text4 }}>{phone ? "Colours capped at the 5th-95th percentile. Tap a country for its history."
+            : "· colours capped at the 5th-95th percentile · click a country for its history"}</span>
         </div>
       </Card>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gap: 16 }}>
         <Card>
           <Label>{names[picked] || picked} · {label}</Label>
+          {phone && <Select value={picked} onChange={setPicked} style={{ width: "100%", marginBottom: 8 }}
+            options={Object.keys(byCountry).map((iso) => ({ value: iso, label: names[iso] || iso })).sort((a, b) => a.label.localeCompare(b.label))} />}
           {pickedSeries.length ? (
             <ResponsiveContainer width="100%" height={200}>
-              <LineChart data={pickedSeries} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+              <LineChart data={pickedSeries} margin={{ top: 8, right: 14, bottom: 0, left: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={UI.grid} vertical={false} />
                 <XAxis dataKey="date" tick={{ fill: UI.text4, fontSize: 10 }} tickLine={false} minTickGap={24} />
                 <YAxis tick={{ fill: UI.text4, fontSize: 10 }} width={48} tickLine={false} axisLine={false} />

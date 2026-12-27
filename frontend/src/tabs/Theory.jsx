@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { ABBREVIATIONS, API_BASE, INDICATORS, PHASES, SOURCES_INFO, UI } from "../config";
-import { Card, Label } from "../components/ui";
+import { ABBREVIATIONS, INDICATORS, PHASES, SOURCES_INFO, UI, WEB } from "../config";
+import { Card, Label, Note, Select } from "../components/ui";
+import { getJSON } from "../lib/data";
+import { usePhone } from "../lib/media";
 
 const SOURCE_NAMES = { wb: "World Bank", imf: "IMF", bis: "BIS", oecd_cli: "OECD", oecd_mkt: "OECD", fred: "FRED (US only)" };
 const FREQ = { A: "Annual", Q: "Quarterly", M: "Monthly", W: "Weekly", D: "Daily" };
@@ -30,7 +32,8 @@ export default function Theory() {
   const [section, setSection] = useState("framework");
   const [q, setQ] = useState("");
   const [method, setMethod] = useState(null);
-  useEffect(() => { fetch(`${API_BASE}/methodology`).then((r) => (r.ok ? r.json() : null)).then(setMethod).catch(() => {}); }, []);
+  const phone = usePhone();
+  useEffect(() => { getJSON("/methodology").then(setMethod); }, []);
 
   const query = q.trim().toLowerCase();
   const glossary = useMemo(() => Object.entries(INDICATORS).filter(([id, i]) => !query ||
@@ -38,20 +41,23 @@ export default function Theory() {
   const abbrs = useMemo(() => Object.entries(ABBREVIATIONS).filter(([k, v]) => !query ||
     (k + " " + v).toLowerCase().includes(query)), [query]);
 
+  const count = (id) => (!query ? "" : id === "glossary" ? ` (${glossary.length})` : id === "abbr" ? ` (${abbrs.length})` : "");
+
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "210px 1fr", gap: 16, alignItems: "start" }}>
-      <Card style={{ padding: 12, position: "sticky", top: 12 }}>
+    <div style={{ display: "grid", gridTemplateColumns: phone ? "minmax(0, 1fr)" : "210px 1fr", gap: phone ? 12 : 16, alignItems: "start" }}>
+      <Card style={{ padding: 12, ...(!phone && { position: "sticky", top: 12 }) }}>
         <input value={q} onChange={(e) => { setQ(e.target.value); if (e.target.value) setSection(section === "abbr" ? "abbr" : "glossary"); }}
           placeholder="Search terms…" aria-label="Search glossary"
           style={{ width: "100%", background: UI.bg, color: UI.text, border: `1px solid ${UI.border}`, borderRadius: 6, padding: "7px 10px", fontSize: 12, marginBottom: 10 }} />
-        {SECTIONS.map((s) => (
+        {phone ? <Select value={section} onChange={setSection} style={{ width: "100%" }}
+          options={SECTIONS.map((s) => ({ value: s.id, label: s.title + count(s.id) }))} /> : SECTIONS.map((s) => (
           <div key={s.id} onClick={() => setSection(s.id)} style={{ padding: "7px 10px", borderRadius: 6, cursor: "pointer", fontSize: 12,
             background: section === s.id ? "rgba(56,189,248,0.1)" : "transparent", color: section === s.id ? UI.accent : UI.text2 }}>
-            {s.title}{s.id === "glossary" && query ? ` (${glossary.length})` : s.id === "abbr" && query ? ` (${abbrs.length})` : ""}</div>
+            {s.title}{count(s.id)}</div>
         ))}
       </Card>
 
-      <Card style={{ padding: 28, maxWidth: 900 }}>
+      <Card style={{ padding: phone ? 16 : 28, maxWidth: 900, minWidth: 0 }}>
         {section === "framework" && <>
           <Label>Theory · the big picture</Label>
           <P>Ray Dalio describes the economy as a machine made of simple, repeating transactions: a buyer exchanges money or
@@ -148,19 +154,23 @@ coverage = Σ weight of available inputs / Σ all weights`}</Formula>
             <div key={kind}>
               <H>{{ short: "Short-term cycle score (-100 contracting … +100 expanding)", debt: "Debt score (0 light … 100 stretched)",
                 monetary: "Monetary conditions score (-100 tight … +100 loose)" }[kind]}</H>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-                <thead><tr>{["Input", "Weight", "Low → High", "Inverted", "Source"].map((h, i) => (
+              <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse", fontSize: phone ? 11 : 12 }}>
+                <thead><tr>{["Input", "Weight", "Low → High", ...(phone ? [] : ["Inverted", "Source"])].map((h, i) => (
                   <th key={h} style={{ textAlign: i ? "right" : "left", color: UI.text4, fontWeight: 500, padding: "5px 6px", borderBottom: `1px solid ${UI.border}` }}>{h}</th>))}</tr></thead>
                 <tbody>{Object.entries(w).map(([k, wt]) => { const inp = method.inputs[k]; return (
                   <tr key={k}>
-                    <td style={{ padding: "5px 6px", color: "#cbd5e1" }}>{inp.label}</td>
+                    <td style={{ padding: "5px 6px", color: "#cbd5e1" }}>{inp.label}
+                      {phone && <div style={{ color: UI.text3 }}>{inp.source}{inp.inverted && " · inverted"}</div>}</td>
                     <td style={{ textAlign: "right", fontFamily: UI.mono, color: UI.text }}>{Math.round(wt * 100)}%</td>
-                    <td style={{ textAlign: "right", fontFamily: UI.mono, color: UI.text2 }}>{inp.low} → {inp.high} {inp.unit}</td>
-                    <td style={{ textAlign: "right", color: UI.text2 }}>{inp.inverted ? "yes" : "no"}</td>
-                    <td style={{ textAlign: "right", color: UI.text2 }}>{inp.source}</td>
+                    <td style={{ textAlign: "right", paddingLeft: phone ? 10 : 0, fontFamily: UI.mono, color: UI.text2 }}>{inp.low} → {inp.high} {inp.unit}</td>
+                    {!phone && <><td style={{ textAlign: "right", color: UI.text2 }}>{inp.inverted ? "yes" : "no"}</td>
+                      <td style={{ textAlign: "right", color: UI.text2 }}>{inp.source}</td></>}
                   </tr>); })}</tbody>
-              </table>
-            </div>)) : <P><i>Start the backend to see the live weights table (read from backend/cycle_engine.py).</i></P>}
+              </table></div>
+              {WEB && kind === "monetary" && <Note>This public version leaves the US high-yield spread out, because that index is licensed for
+                personal use only. The other weights fill the gap.</Note>}
+            </div>)) : <P><i>{WEB ? "The weights table did not load. Reload the page to try again."
+              : "Start the backend to see the live weights table (read from backend/cycle_engine.py)."}</i></P>}
           <H>Why these choices</H>
           <P><b>Short cycle:</b> the CLI is built to lead turning points, GDP vs its own 10-year average removes structural growth
             differences (China vs Japan), unemployment change captures the labour market, and the curve slope captures monetary
@@ -209,11 +219,12 @@ market rate: US 2Y Treasury · euro area ECB 2Y AAA yield · others OECD 3M inte
 
         {section === "sources" && <>
           <Label>Data sources</Label>
-          <P>All data is fetched live from official public APIs when you click REFRESH DATA and kept in memory for 12 hours.</P>
+          <P>{WEB ? "All data comes from official public APIs and is downloaded once a day."
+            : "All data comes from official public APIs. It is downloaded when you click REFRESH DATA, and a copy is saved, so the dashboard still works after a restart or while a source is down."}</P>
           {SOURCES_INFO.map((s) => (
             <div key={s.id} style={{ padding: "10px 0", borderBottom: `1px solid ${UI.bg}` }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: UI.text }}>{s.name}</div>
-              <div style={{ fontSize: 11, color: UI.text4, fontFamily: UI.mono, margin: "2px 0 4px" }}>{s.freq} · key: {s.key}</div>
+              <div style={{ fontSize: 11, color: UI.text4, fontFamily: UI.mono, margin: "2px 0 4px" }}>{s.freq}{!WEB && ` · key: ${s.key}`}</div>
               <div style={{ fontSize: 12, color: "#cbd5e1", lineHeight: 1.6 }}>{s.gives}</div>
             </div>))}
         </>}

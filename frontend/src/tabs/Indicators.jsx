@@ -3,6 +3,7 @@ import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Too
 import { INDICATORS, INDICATOR_GROUPS, REGIONS, SERIES, UI, regionName } from "../config";
 import { Card, ChartTooltip, DataTable, Label, Note, Pill } from "../components/ui";
 import { fmt, mergeSeries, realSeries, signed, useSlots } from "../lib/data";
+import { usePhone } from "../lib/media";
 import { mockSeries } from "../lib/mock";
 
 const WINDOWS = { "5Y": 5, "10Y": 10, "20Y": 20, All: 100 };
@@ -13,6 +14,7 @@ export default function Indicators({ raw, usingMock }) {
   const [span, setSpan] = useState("20Y");
   const [showTable, setShowTable] = useState(false);
   const slots = useSlots(["us", "eurozone", "china", "japan", "uk"]);
+  const phone = usePhone();
   const ind = INDICATORS[indicatorId];
   const scale = ind.scale || 1;
 
@@ -37,7 +39,7 @@ export default function Indicators({ raw, usingMock }) {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      <Card style={{ display: "grid", gridTemplateColumns: "minmax(280px, 1fr) 230px", gap: 24 }}>
+      <Card style={{ display: "grid", gridTemplateColumns: phone ? "minmax(0, 1fr)" : "minmax(280px, 1fr) 230px", gap: phone ? 16 : 24 }}>
         <div>
           <Label>Category</Label>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 14 }}>
@@ -57,7 +59,7 @@ export default function Indicators({ raw, usingMock }) {
         </div>
         <div>
           <Label>Regions (max {SERIES.length})</Label>
-          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <div style={{ display: "flex", flexDirection: phone ? "row" : "column", flexWrap: phone ? "wrap" : "nowrap", gap: phone ? 6 : 4 }}>
             {Object.keys(REGIONS).map((r) => {
               const on = slots.selected.includes(r);
               return <Pill key={r} active={on} color={on ? slots.color(r) : null} onClick={() => slots.toggle(r)}
@@ -79,7 +81,7 @@ export default function Indicators({ raw, usingMock }) {
                   {usOnly && " (US-only series)"}</span>)}
             </div>
           </div>
-          <div style={{ display: "flex", gap: 6 }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {Object.keys(WINDOWS).map((w) => <Pill key={w} active={w === span} onClick={() => setSpan(w)}>{w}</Pill>)}
             <Pill active={showTable} onClick={() => setShowTable(!showTable)}>Table</Pill>
           </div>
@@ -91,8 +93,8 @@ export default function Indicators({ raw, usingMock }) {
               ...plotted.map((r) => ({ key: r, label: REGIONS[r].label }))]} />
           </div>
         ) : (
-          <ResponsiveContainer width="100%" height={340}>
-            <LineChart data={rows} margin={{ top: 16, right: 16, bottom: 4, left: 0 }}>
+          <ResponsiveContainer width="100%" height={phone ? 280 : 340}>
+            <LineChart data={rows} margin={{ top: 16, right: 22, bottom: 4, left: phone ? -12 : 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={UI.grid} vertical={false} />
               <XAxis dataKey="date" tick={{ fill: UI.text4, fontSize: 11 }} tickLine={false} minTickGap={28} />
               <YAxis tick={{ fill: UI.text4, fontSize: 11 }} tickLine={false} axisLine={false} width={56}
@@ -119,7 +121,7 @@ export default function Indicators({ raw, usingMock }) {
 
       <Card>
         <Label>Latest values · {ind.label}</Label>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: 10 }}>
+        <div style={{ display: "grid", gridTemplateColumns: `repeat(auto-fill, minmax(${phone ? 140 : 170}px, 1fr))`, gap: phone ? 8 : 10 }}>
           {latestCards.map(({ r, last, change }) => {
             const better = change == null || !ind.good ? null : (change > 0) === (ind.good === "up");
             return (

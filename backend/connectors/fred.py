@@ -63,6 +63,10 @@ FRED_SERIES = {
 CURVE = {"1M": "DGS1MO", "3M": "DGS3MO", "6M": "DGS6MO", "1Y": "DGS1", "2Y": "DGS2", "3Y": "DGS3",
          "5Y": "DGS5", "7Y": "DGS7", "10Y": "DGS10", "20Y": "DGS20", "30Y": "DGS30"}
 
+# Owned by third parties whose terms allow personal use only: fine in your own copy of the
+# dashboard, never part of the public web version (see export_site.py).
+PERSONAL_USE_ONLY = {"hy_spread": "ICE BofA index", "consumer_sentiment": "University of Michigan"}
+
 # Official releases worth watching: substring of FRED's release name -> friendly label
 WATCHED_RELEASES = {
     "Consumer Price Index": "CPI inflation",
@@ -102,6 +106,10 @@ class FREDConnector:
             raise ValueError("FRED_API_KEY not set. Get a free key at https://fred.stlouisfed.org/docs/api/api_key.html")
         self.transport = transport
 
+    def _error(self, e: Exception) -> dict:
+        """Error texts contain the full request URL, key included: remove the key before storing them."""
+        return error(f"{type(e).__name__}: {e}".replace(self.api_key, "***"))
+
     async def _observations(self, client, series_id: str, start: str, frequency: Optional[str]) -> list[tuple]:
         params = {"series_id": series_id, "api_key": self.api_key, "file_type": "json",
                   "observation_start": start, "sort_order": "asc"}
@@ -118,14 +126,20 @@ class FREDConnector:
                   "realtime_end": (today + timedelta(days=90)).isoformat(),
                   "include_release_dates_with_no_data": "true",
                   "order_by": "release_date", "sort_order": "asc", "limit": 1000}
-        r = await get_with_retry(client, f"{FRED_BASE}/releases/dates", params=params)
-        events = []
-        for item in r.json().get("release_dates", []):
-            name = item.get("release_name", "")
-            label = next((lab for key, lab in WATCHED_RELEASES.items() if key in name), None)
-            if label and item.get("date", "") >= today.isoformat():
-                events.append({"date": item["date"], "label": label, "official_name": name,
-                               "release_id": item.get("release_id")})
+        events, offset = [], 0
+        while offset < 10_000:  # 1000 rows per answer, sorted by date: read on until the 90 days are complete
+            r = await get_with_retry(client, f"{FRED_BASE}/releases/dates", params={**params, "offset": offset})
+            page = r.json()
+            rows = page.get("release_dates", [])
+            for item in rows:
+                name = item.get("release_name", "")
+                label = next((lab for key, lab in WATCHED_RELEASES.items() if key in name), None)
+                if label and item.get("date", "") >= today.isoformat():
+                    events.append({"date": item["date"], "label": label, "official_name": name,
+                                   "release_id": item.get("release_id")})
+            offset += len(rows)
+            if not rows or offset >= int(page.get("count") or 0):
+                break
         return events
 
     async def fetch_all(self) -> dict:
@@ -153,18 +167,18 @@ class FREDConnector:
         n = len(series_jobs)
         for (key, (_, how, *_rest)), res in zip(FRED_SERIES.items(), results[:n]):
             if isinstance(res, Exception):
-                out[key] = error(f"{type(res).__name__}: {res}")
+                out[key] = self._error(res)
             else:
                 pts = transform(res, how)
                 out[key] = {"data": [{"date": d, "value": round(v, 4)} for d, v in reversed(pts)]}
 
         curve = {}
         for mat, res in zip(curve_jobs, results[n:n + len(curve_jobs)]):
-            curve[mat] = (error(f"{type(res).__name__}: {res}") if isinstance(res, Exception)
+            curve[mat] = (self._error(res) if isinstance(res, Exception)
                           else {"data": [{"date": d, "value": v} for d, v in reversed(res)]})
         out["us_curve"] = curve
 
         rel = results[-1]
-        out["releases"] = (error(f"{type(rel).__name__}: {rel}") if isinstance(rel, Exception)
+        out["releases"] = (self._error(rel) if isinstance(rel, Exception)
                            else {"events": rel})
         return out

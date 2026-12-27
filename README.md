@@ -2,8 +2,13 @@
 
 A macro dashboard that shows where economies sit in the short-term and long-term debt
 cycles described by Ray Dalio. All data comes live from official public sources (FRED,
-IMF, World Bank, OECD, BIS, ECB), and one click (REFRESH DATA) updates everything.
-It runs on your own computer; no data is stored in this repository.
+IMF, World Bank, OECD, BIS, ECB).
+
+**[Open the live dashboard](https://d3y0r.github.io/macro-cycle-monitor/)**: nothing to
+install, works on phones and computers, updated every morning.
+
+You can also run your own copy, which updates whenever you click REFRESH DATA
+(see *Running it* below).
 
 > Independent project, not affiliated with or endorsed by Ray Dalio, Bridgewater
 > Associates or any of the data providers. For education and research only; not
@@ -77,10 +82,39 @@ npm run dev                      # open http://localhost:5173
 ### Updating after you replace files
 Docker: `docker compose up --build` (the `--build` picks up new code and new npm packages).
 
+### On your phone
+- **Live dashboard:** open the link in Safari, tap Share, then *Add to Home Screen*. It gets its
+  own icon and opens full screen.
+- **Your own copy:** while Docker is running, open `http://YOUR-COMPUTER-NAME.local:3000` on a
+  phone that uses the same Wi-Fi. On a Mac the name is in System Settings > General > Sharing.
+
+## The public web version
+
+GitHub Pages can only host plain files, so the public version has no backend. Instead,
+[`.github/workflows/site.yml`](.github/workflows/site.yml) runs once a day on GitHub: it tests the
+code, downloads fresh data with `backend/export_site.py`, builds the frontend in "web" mode and
+publishes the result. If a step fails, the previous version stays online. It differs from your own
+copy in two ways:
+
+- It updates once a day instead of when you click a button.
+- It leaves out the two series that are licensed for personal use only (see *Data terms*), so the US
+  monetary score uses one input fewer.
+
+**To put your own copy online:** fork this repository, add your FRED key under Settings > Secrets
+and variables > Actions as `FRED_API_KEY`, choose *GitHub Actions* as the source under Settings >
+Pages, then start "Public dashboard" on the Actions page. GitHub pauses daily jobs after 60 days
+without any change in the repository; the same page has the button to switch it back on.
+
+To build it on your own computer from your last saved data:
+```bash
+cd backend && python export_site.py --saved --out ../frontend/public/data
+cd ../frontend && npm run build:web && npm run preview
+```
+
 ## Checking that data arrived
 
 The status bar shows **DEMO** (placeholder) or **LIVE**, plus a red warning if any source
-failed. http://localhost:8000/api/health lists warnings such as `IMF: 61 of 66 series returned data`.
+failed (click it for the details). http://localhost:8000/api/health lists warnings such as `IMF: 61 of 66 series returned data`.
 
 ## When a source is down
 
@@ -128,16 +162,17 @@ FAKE_BIS_DOWN=1 python -m tests.fake_server     # same, with the BIS down (as on
 
 ## Data terms
 
-The app downloads data on your computer with your own access; this repository contains
-code only. Each provider's own terms of use apply to its data (FRED, IMF, World Bank,
-OECD, BIS, ECB; see each provider's website).
+This repository contains code only. Your own copy downloads the data with your own access;
+the public web version downloads it once a day. Each provider's terms apply to its data; the
+links are at the bottom of every page of the dashboard. Scores, phases and rates of change are
+this project's own calculations.
 
 This product uses the FRED® API but is not endorsed or certified by the Federal Reserve
 Bank of St. Louis. By using FRED data you agree to the
 [FRED® API Terms of Use](https://fred.stlouisfed.org/docs/api/terms_of_use.html). Two
 FRED series used here are owned by third parties and are for personal use only:
 the ICE BofA US High Yield spread (`BAMLH0A0HYM2`) and University of Michigan consumer
-sentiment (`UMCSENT`).
+sentiment (`UMCSENT`). The public web version does not download or show them.
 
 ## Yearly maintenance
 
