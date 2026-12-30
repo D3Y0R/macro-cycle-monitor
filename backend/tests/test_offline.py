@@ -146,6 +146,16 @@ def run() -> int:
     scores = c.get("/api/cycle-scores").json()["scores"]
     check(any(i["key"] == "credit_gap" for i in scores["us"]["inputs"]["debt"]), "debt score still uses BIS credit gap")
 
+    print("BIS API down, its download files online (30 Dec 2026)")
+    fake_sources.BIS_FILES = True
+    c.post("/api/refresh")
+    h = c.get("/api/health").json()
+    print("  notes:", h["notes"])
+    check(not any("BIS" in w for w in h["warnings"]), "no BIS warning when the files cover for the API")
+    check(any("used the BIS download files of 2026-12-22" in n for n in h["notes"]), "health note names the files and their date")
+    check(c.get("/api/raw/bis").json() == v2, "files and API v2 give identical data, in every series")
+    fake_sources.BIS_FILES = False
+
     print("BIS down and nothing saved -> OECD overnight rate stands in for policy rates")
     (main.LAST_GOOD / "bis.json").unlink()
     c.post("/api/refresh")
@@ -161,6 +171,21 @@ def run() -> int:
     check(any(i["key"] == "real_policy_rate" for i in scores["eurozone"]["inputs"]["monetary"]), "monetary score still has a real policy rate")
     check(not (main.LAST_GOOD / "bis.json").exists(), "stand-in rates are never saved as BIS data")
     fake_sources.BIS_DOWN = False
+
+    print("US data releases: official 2027 schedule where FRED has no dates yet")
+    from datetime import date
+    from calendar_data import US_RELEASES, us_releases
+    from connectors.fred import WATCHED_RELEASES
+    check(len(US_RELEASES) == 9 * 12 and all(date.fromisoformat(e["date"]).weekday() < 5 for e in US_RELEASES),
+          "nine releases, twelve dates each, all on weekdays")
+    check({e["label"] for e in US_RELEASES} <= set(WATCHED_RELEASES.values()), "labels match the ones used for FRED")
+    day = date(2026, 12, 30)
+    plan = [(e["date"], e["label"]) for e in us_releases([], day)]
+    check(plan[0] == ("2027-01-05", "Job openings (JOLTS)") and ("2027-01-08", "Jobs report (payrolls, unemployment)") in plan
+          and ("2027-01-13", "CPI inflation") in plan and plan[-1][0] <= "2027-03-30", "next 90 days, in date order")
+    moved = [(e["date"], e["label"]) for e in us_releases([{"date": "2027-01-20", "label": "CPI inflation"}], day)]
+    check(("2027-01-20", "CPI inflation") in moved and ("2027-01-13", "CPI inflation") not in moved
+          and ("2027-02-11", "CPI inflation") in moved, "a date moved in FRED replaces the planned one; later months stay")
 
     print("Restart: saved data is loaded at startup")
     c.post("/api/refresh")

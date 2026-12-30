@@ -16,6 +16,7 @@ Meetings without a rate decision (the Fed's 26-27 Oct 2027 strategy meeting) are
     PC  = press conference
 Announcement times are the banks' usual times, in local time.
 """
+from datetime import date, timedelta
 
 BANKS = [
     {
@@ -171,3 +172,37 @@ TAG_LABELS = {
     "PROJ": "New staff macroeconomic projections",
     "CIF": "Conditional inflation forecast (new forecasts)",
 }
+
+# ── Main US data releases in 2027 ────────────────────────────────────────────
+# FRED's own release calendar fills up late: on 30 Dec 2026 it listed no 2027 date for any of these.
+# Days per month (January to December), from the White House schedule of Principal Federal Economic
+# Indicators (https://www.whitehouse.gov/wp-content/uploads/2026/10/FY2027-PFEI.pdf), checked on
+# 30 Dec 2026 against the agencies' own pages: BLS (jobs, CPI, PPI, JOLTS), BEA (GDP, PCE),
+# Census (retail sales) and the Federal Reserve (industrial production).
+# Labels match WATCHED_RELEASES in connectors/fred.py. Needs a yearly update, like the banks above.
+_US_DAYS = {
+    "Jobs report (payrolls, unemployment)": (8, 5, 5, 2, 7, 4, 2, 6, 3, 8, 5, 3),
+    "CPI inflation":                        (13, 11, 10, 13, 12, 10, 14, 11, 14, 14, 10, 10),
+    "Producer prices (PPI)":                (14, 12, 12, 14, 13, 11, 15, 10, 10, 15, 12, 15),
+    "Retail sales":                         (15, 17, 16, 16, 14, 16, 16, 16, 16, 15, 16, 15),
+    "Industrial production":                (15, 17, 15, 15, 17, 16, 16, 17, 16, 18, 17, 16),
+    "Housing starts":                       (20, 18, 17, 20, 18, 17, 20, 17, 21, 19, 17, 16),
+    "GDP":                                  (28, 25, 31, 29, 27, 25, 29, 25, 30, 28, 24, 22),
+    "PCE inflation, income & spending":     (28, 25, 31, 29, 27, 25, 29, 25, 30, 28, 24, 22),
+}
+_JOLTS = ("01-05", "02-02", "03-09", "03-30", "05-04", "06-02", "06-29", "08-03", "08-31", "10-05", "11-02", "12-01")
+US_RELEASES = sorted(
+    [{"date": f"2027-{month:02d}-{day:02d}", "label": label}
+     for label, days in _US_DAYS.items() for month, day in enumerate(days, 1)]
+    + [{"date": f"2027-{d}", "label": "Job openings (JOLTS)"} for d in _JOLTS],
+    key=lambda e: e["date"])
+
+
+def us_releases(from_fred: list[dict], today: date, days: int = 90) -> list[dict]:
+    """The next 90 days: FRED's dates where it has them (it follows postponements), and the
+    official schedule for every release and month that FRED does not list yet."""
+    end = (today + timedelta(days=days)).isoformat()
+    known = {(e["label"], e["date"][:7]) for e in from_fred}
+    rest = [e for e in US_RELEASES if (e["label"], e["date"][:7]) not in known]
+    return sorted((e for e in [*from_fred, *rest] if today.isoformat() <= e["date"] <= end),
+                  key=lambda e: (e["date"], e["label"]))

@@ -5,7 +5,7 @@ The BIS is the "central bank of central banks" and the best free source for the
 CREDIT side of Dalio's long-term debt cycle, plus a clean set of policy rates.
 Docs: https://stats.bis.org/api-doc/v2/   (no key, CSV output)
 
-Two routes to the same data:
+Three routes to the same data:
   1. API v2 (tried first; the BIS's current SDMX REST API)
        https://stats.bis.org/api/v2/data/dataflow/BIS/<FLOW>/<VERSION>/<KEY>?startPeriod=...&format=csv
      Each dataset has a VERSION, and it is not always 1.0: a wrong version returns
@@ -13,6 +13,10 @@ Two routes to the same data:
      CSV is SDMX-CSV 2.0; columns are read by name, and "CODE: Label" cells are accepted.
   2. API v1 (automatic backup; verified live on 20 Dec 2026)
        https://stats.bis.org/api/v1/data/<FLOW>/<KEY>/all?startPeriod=...&detail=dataonly&format=csv
+  3. Bulk download files (used for datasets that both APIs refuse; layout checked on 30 Dec 2026)
+       https://data.bis.org/static/bulk/<FLOW>_csv_flat.zip
+     The whole dataset in one zipped CSV, on another server than the API. Large once unpacked
+     (policy rates: 480 MB), so it is read as a stream and only the rows we need are kept.
 
 Datasets:
   WS_CBPOL       Central bank policy rates          key FREQ.REF_AREA
@@ -30,15 +34,17 @@ Coverage notes:
   * The euro area (XM) has no debt service ratio at the BIS.
   * World / advanced / emerging aggregates exist only for total credit (G2, 5R, 4T).
   * US policy rate = mid-point of the Fed's target range.
-  * If the BIS is down on both routes (as from 23-24 Dec 2026: 503 "Application is not
-    available" on v1 AND v2), main.py reuses the last successful download and, if there
-    is none, takes policy rates from the OECD overnight interbank rate.
+  * The API was down from 23 Dec 2026 (503 "Application is not available" on v1 AND v2) while
+    the bulk files stayed online. If all three routes fail, main.py reuses the last successful
+    download and, if there is none, takes policy rates from the OECD overnight interbank rate.
 """
 import asyncio
 import csv
 import io
 import re
+import zipfile
 from datetime import date, timedelta
+from email.utils import parsedate_to_datetime
 from typing import Optional
 
 import httpx
@@ -47,6 +53,7 @@ from .common import BROWSER_HEADERS, error, get_with_retry, group_rows, read_sdm
 
 BIS_V2 = "https://stats.bis.org/api/v2/data/dataflow/BIS/{flow}/{version}/{key}"
 BIS_V1 = "https://stats.bis.org/api/v1/data/{flow}/{key}/all"
+BIS_FILE = "https://data.bis.org/static/bulk/{flow}_csv_flat.zip"
 
 # Dataset versions on API v2 (WS_TC was re-versioned to 2.0; the rest are 1.0)
 FLOW_VERSIONS = {"WS_CBPOL": "1.0", "WS_TC": "2.0", "WS_CREDIT_GAP": "1.0", "WS_DSR": "1.0"}
@@ -92,6 +99,27 @@ def read_v2_csv(text: str) -> list[dict]:
     return rows
 
 
+def read_bulk_zip(content: bytes, wanted: dict[str, tuple[str, str]]) -> dict[str, list[dict]]:
+    """Pick rows out of one bulk file. wanted = {job: (API key, first period)}; the parts of a key
+    describe the columns after ACTION, in order ("+" means "or"): "Q.US+XM.P.A.C" on a file with
+    FREQ, BORROWERS_CTY, TC_BORROWERS, TC_LENDERS, CG_DTYPE."""
+    filters = {job: ([set(part.split("+")) for part in key.split(".")], start) for job, (key, start) in wanted.items()}
+    out: dict[str, list[dict]] = {job: [] for job in wanted}
+    with zipfile.ZipFile(io.BytesIO(content)) as zf, zf.open(zf.namelist()[0]) as f:
+        reader = csv.reader(io.TextIOWrapper(f, encoding="utf-8-sig", newline=""))
+        cols = [h.split(":")[0].strip().upper() for h in next(reader)]
+        first, t, v = cols.index("ACTION") + 1, cols.index("TIME_PERIOD"), cols.index("OBS_VALUE")
+        for cells in reader:
+            period = cells[t]
+            if not period:
+                continue  # describes the series, holds no value
+            codes = [c.split(":", 1)[0] for c in cells[first:t]]
+            for job, (dims, start) in filters.items():
+                if period >= start and all(code in dim for code, dim in zip(codes, dims)):
+                    out[job].append({**dict(zip(cols[first:t], codes)), "TIME_PERIOD": period, "OBS_VALUE": cells[v]})
+    return out
+
+
 def rate_changes(daily: list[tuple[str, float]], max_changes: int = 12) -> list[dict]:
     """Turn a daily policy-rate series into a list of decisions that changed the rate."""
     daily = sorted(daily)
@@ -112,8 +140,9 @@ def _reason(e: Exception) -> str:
 class BISConnector:
     def __init__(self, transport: Optional[httpx.AsyncBaseTransport] = None):
         self.transport = transport
-        self.routes: dict[str, str] = {}   # job -> "v2" or "v1" (reported in /api/health notes)
+        self.routes: dict[str, str] = {}   # job -> "v2", "v1" or "file" (reported in /api/health notes)
         self.v2_errors: dict[str, str] = {}
+        self.file_date = ""                # when the BIS last updated the bulk files we used
 
     async def _v2(self, client, flow: str, key: str, start: str) -> list[dict]:
         url = BIS_V2.format(flow=flow, version=FLOW_VERSIONS[flow], key=key)
@@ -143,8 +172,28 @@ class BISConnector:
                 self.routes[job] = "v1"
                 return rows
 
+    async def _from_files(self, client, jobs: dict, got: dict) -> None:
+        """Third route, for every job that both APIs refused: the BIS's bulk download files."""
+        failed = {job: args for job, args in jobs.items() if isinstance(got[job], Exception)}
+        for flow in dict.fromkeys(flow for flow, _, _ in failed.values()):
+            wanted = {job: (key, start) for job, (f, key, start) in failed.items() if f == flow}
+            try:
+                r = await get_with_retry(client, BIS_FILE.format(flow=flow))
+                rows = await asyncio.to_thread(read_bulk_zip, r.content, wanted)  # seconds of work: keep the app responsive
+            except Exception as e:
+                for job in wanted:
+                    got[job] = RuntimeError(f"{got[job]}; download file: {_reason(e)}")
+                continue
+            if r.headers.get("last-modified"):
+                self.file_date = max(self.file_date, parsedate_to_datetime(r.headers["last-modified"]).date().isoformat())
+            for job in wanted:
+                if rows[job]:
+                    got[job], self.routes[job] = rows[job], "file"
+                else:
+                    got[job] = RuntimeError(f"{got[job]}; download file: no matching rows")
+
     def route_note(self) -> str:
-        """One line for /api/health: which BIS API was used."""
+        """One line for /api/health: which BIS route was used."""
         used = set(self.routes.values())
         if not used:
             return ""
@@ -152,9 +201,14 @@ class BISConnector:
             return "BIS data via API v2"
         names = {"policy_m": "monthly policy rates", "policy_d": "daily policy rates", "credit": "private credit",
                  "gap": "credit gaps", "dsr": "debt service ratios"}
-        fell_back = sorted(names.get(j, j) for j, r in self.routes.items() if r == "v1")
-        why = ", ".join(sorted(set(e for j, e in self.v2_errors.items() if self.routes.get(j) == "v1")))
-        return f"BIS: API v2 failed for {', '.join(fell_back)} ({why}); used API v1 instead"
+        notes = []
+        for route, instead in (("v1", "used API v1 instead"),
+                               ("file", f"used the BIS download files of {self.file_date or 'unknown date'} instead")):
+            jobs = sorted(names.get(j, j) for j, r in self.routes.items() if r == route)
+            why = ", ".join(sorted({e for j, e in self.v2_errors.items() if self.routes.get(j) == route}))
+            if jobs:
+                notes.append(f"BIS: API v2 failed for {', '.join(jobs)} ({why}); {instead}")
+        return " | ".join(notes)
 
     async def fetch_all(self) -> dict:
         today = date.today()
@@ -171,7 +225,8 @@ class BISConnector:
         async with httpx.AsyncClient(timeout=60, headers=BROWSER_HEADERS, transport=self.transport) as client:
             results = await asyncio.gather(*(self._get(client, job, *args) for job, args in jobs.items()),
                                            return_exceptions=True)
-        got = dict(zip(jobs, results))
+            got = dict(zip(jobs, results))
+            await self._from_files(client, jobs, got)
 
         out: dict = {region: {} for region in AREAS.values()}
 

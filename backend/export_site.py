@@ -56,7 +56,7 @@ def build(out: Path, saved: bool = False) -> int:
         print("STOP: no reading for", ", ".join(missing), "| warnings:", main._warnings)
         return 1
 
-    texts = {name: json.dumps(payload, separators=(",", ":")) for name, payload in asyncio.run(collect()).items()}
+    texts = {name: json.dumps(payload, separators=(",", ":"), allow_nan=False) for name, payload in asyncio.run(collect()).items()}
     key = os.environ.get("FRED_API_KEY", "")
     if key and any(key in t for t in texts.values()):
         print("STOP: the FRED key was found in the output. Nothing was written.")

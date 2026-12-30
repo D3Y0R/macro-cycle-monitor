@@ -262,6 +262,48 @@ def bis(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, text="\n".join(bis_v1_lines(flow, key)))
 
 
+# BIS_FILES: the bulk download files, which stayed online while the API was down in December 2026
+BIS_FILES = False
+
+
+def bis_file(request: httpx.Request) -> httpx.Response:
+    """One zipped CSV per dataset, laid out like the real files (read on 30 Dec 2026): headers
+    'FREQ:Frequency', cells 'Q: Quarterly', other sectors and countries mixed in, rows without a
+    period, and 'NaN' on days without a rate."""
+    import csv as _csv, io as _io, zipfile
+    from connectors import bis as real
+    if not BIS_FILES:
+        return httpx.Response(503, text=BIS_503)
+    flow = request.url.path.split("/")[-1].removesuffix("_csv_flat.zip")
+    join = "+".join
+    keys = {"WS_CBPOL": [f"D.{join(real.POLICY_AREAS)}", f"M.{join(real.POLICY_AREAS)}"],
+            "WS_TC": [f"Q.{join(real.CREDIT_AREAS)}.P.A.M.770.A"], "WS_CREDIT_GAP": [f"Q.{join(real.GAP_AREAS)}.P.A.C"],
+            "WS_DSR": [f"Q.{join(real.DSR_AREAS)}.P"]}[flow]
+    lab = lambda c: f"{c}: {BIS_LABELS.get(c, 'Label ' + c)}"
+    text = _io.StringIO()
+    w = _csv.writer(text)
+    for n, key in enumerate(keys):
+        head, *body = [line.split(",") for line in bis_v1_lines(flow, key)]
+        ti = head.index("TIME_PERIOD")
+        if n == 0:
+            w.writerow(["STRUCTURE", "STRUCTURE_ID", "ACTION"] + [f"{h}:{BIS_LABELS.get(h, h.title())}" for h in head[:ti]]
+                       + ["TIME_PERIOD:Time period or range", "OBS_VALUE:Observation Value", "TITLE:Title"])
+        start = ["dataflow", f"BIS:{flow}(1.0): Some title", "I"]
+        w.writerow(start + [lab(c) for c in body[0][:ti]] + ["", "", "Describes the series, no value"])
+        for r in body:
+            dims = [lab(c) for c in r[:ti]]
+            w.writerow(start + dims + [r[ti], r[ti + 1], "Title, with a comma"])
+            w.writerow(start + [dims[0], "BR: Brazil"] + dims[2:] + [r[ti], "999", "Another country"])
+            if ti > 2:
+                w.writerow(start + dims[:2] + ["G: General government"] + dims[3:] + [r[ti], "999", "Another sector"])
+        if key[0] == "D":
+            w.writerow(start + [lab("D"), lab("US"), (TODAY - timedelta(days=1)).isoformat() + "x", "NaN", "No rate that day"])
+    packed = _io.BytesIO()
+    with zipfile.ZipFile(packed, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(f"{flow}_csv_flat.csv", text.getvalue())
+    return httpx.Response(200, content=packed.getvalue(), headers={"Last-Modified": "Tue, 22 Dec 2026 16:12:41 GMT"})
+
+
 def bis_v2_csv(v1_lines: list[str]) -> str:
     """Re-shape v1-style CSV into the messiest plausible SDMX-CSV 2.0 (labels=both):
     'ID: Label' headers and cells, a TITLE column with commas placed before TIME_PERIOD,
@@ -358,6 +400,8 @@ def router(request: httpx.Request) -> httpx.Response:
         return imf(request)
     if "oecd.org" in host:
         return oecd(request)
+    if host == "data.bis.org":
+        return bis_file(request)
     if "bis.org" in host:
         return bis(request)
     if "ecb.europa.eu" in host:

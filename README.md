@@ -5,7 +5,7 @@ cycles described by Ray Dalio. All data comes live from official public sources 
 IMF, World Bank, OECD, BIS, ECB).
 
 **[Open the live dashboard](https://d3y0r.github.io/macro-cycle-monitor/)**: nothing to
-install, works on phones and computers, updated every morning.
+install, works on phones and computers, updated every day.
 
 You can also run your own copy, which updates whenever you click REFRESH DATA
 (see *Running it* below).
@@ -126,7 +126,7 @@ failed (click it for the details). http://localhost:8000/api/health lists warnin
   straight away after a restart.
 - If the BIS is down and nothing is saved yet, policy rates come from the OECD overnight
   interbank rate instead, marked "(stand-in)" in the calendar.
-- The BIS is read through its API v2 first and falls back to API v1 automatically;
+- The BIS is read through its API v2 first, then API v1, then its bulk download files;
   /api/health "notes" say which one was used.
 
 ## Offline testing (no internet or key needed)
@@ -157,7 +157,7 @@ FAKE_BIS_DOWN=1 python -m tests.fake_server     # same, with the BIS down (as on
 - **IMF DataMapper**: GDP, inflation, unemployment, government debt and balance, current account, population, GDP per person, private debt, for all countries and groups
 - **World Bank**: population and demographics, youth/female/male unemployment, labour participation, savings, FDI
 - **OECD**: leading indicators, business and consumer confidence, 3-month and 10-year rates, share prices, real exchange rates
-- **BIS**: policy rates and decisions, private credit-to-GDP, credit-to-GDP gaps, debt service ratios (API v2 at stats.bis.org/api/v2, with API v1 as an automatic backup)
+- **BIS**: policy rates and decisions, private credit-to-GDP, credit-to-GDP gaps, debt service ratios (API v2 at stats.bis.org/api/v2; automatic backups: API v1, then the bulk files at data.bis.org)
 - **ECB**: euro-area AAA yield curve
 
 ## Data terms

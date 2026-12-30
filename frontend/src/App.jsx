@@ -156,7 +156,7 @@ export default function App() {
       </div>
 
       <nav ref={tabBar} className="swipe" style={{ display: "flex", gap: 2, padding: "0 var(--page)", borderBottom: `1px solid ${UI.card}`,
-        overflowX: "auto", ...(phone && { position: "sticky", top: 0, zIndex: 20, padding: "0 4px", background: UI.bg, borderBottomColor: UI.border }) }}>
+        overflowX: "auto", flexWrap: phone ? "nowrap" : "wrap", ...(phone && { position: "sticky", top: 0, zIndex: 20, padding: "0 4px", background: UI.bg, borderBottomColor: UI.border }) }}>
         {TABS.map(([id, label]) => (
           <button key={id} onClick={() => openTab(id)} aria-current={tab === id ? "page" : undefined} style={{
             padding: phone ? "14px 10px" : "11px 14px", background: "none", border: "none", whiteSpace: "nowrap",

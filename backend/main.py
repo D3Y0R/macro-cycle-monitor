@@ -26,7 +26,7 @@ load_dotenv(Path(__file__).parent / ".env")
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from calendar_data import BANKS, TAG_LABELS
+from calendar_data import BANKS, TAG_LABELS, us_releases
 from connectors.bis import BISConnector
 from connectors.ecb import ECBConnector
 from connectors.fred import FREDConnector
@@ -47,7 +47,7 @@ async def lifespan(_app):
 
 app = FastAPI(title="Dalio Cycle Dashboard API",
               description="Macro cycle data from FRED, World Bank, IMF, OECD, BIS and ECB",
-              version="2.4.0", lifespan=lifespan)
+              version="2.5.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 REGIONS = ["world", "us", "eurozone", "china", "japan", "uk", "dm", "em", "em_asia", "em_latam", "em_emea"]
@@ -380,5 +380,5 @@ async def get_calendar():
                            "tags": m["tags"], "upcoming": m["date"] >= today})
     releases = ((raw.get("fred") or {}).get("releases") or {})
     return {"today": today, "banks": banks, "events": sorted(events, key=lambda e: e["date"]),
-            "tag_labels": TAG_LABELS, "us_releases": releases.get("events", []),
-            "us_releases_error": releases.get("error"), "live": bool(raw)}
+            "tag_labels": TAG_LABELS, "us_releases": us_releases(releases.get("events", []), date.today()),
+            "live": bool(raw)}

@@ -7,6 +7,7 @@ import { usePhone } from "../lib/media";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const colorOf = (id) => BANKS.find((b) => b.id === id)?.color || UI.text3;
 const nice = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+const dayMonth = (iso) => (iso.length > 7 ? nice(iso).replace(/^\w+, | \d{4}$/g, "") : iso); // "13 Jan"; monthly dates stay "2027-01"
 
 function Lean({ signal }) {
   if (!signal) return <span style={{ color: UI.text4 }}>No market signal available</span>;
@@ -44,7 +45,8 @@ function BankCard({ b, tagLabels, onPick, phone }) {
         Rate: <b style={{ color: UI.text, fontFamily: UI.mono }}>{b.policy_rate ? `${fmt(b.policy_rate.value, 2)}%` : "—"}</b>
         {b.policy_rate_proxy && <span title={`BIS data unavailable: ${b.policy_rate_proxy}, ${b.policy_rate?.date}`}
           style={{ color: "#fb923c" }}> (stand-in)</span>}
-        {last && <> · last move <b style={{ color: last.bps < 0 ? "#7dd3fc" : "#fca5a5" }}>{signed(last.bps, 0)}bp</b> on {last.date}</>}
+        {b.policy_rate && !b.policy_rate_proxy && <span style={{ color: UI.text3 }}> ({dayMonth(b.policy_rate.date)})</span>}
+        {last && <> · last move <b style={{ color: last.bps < 0 ? "#7dd3fc" : "#fca5a5" }}>{signed(last.bps, 0)}bp</b> on {nice(last.date).replace(/^\w+, /, "")}</>}
         <br /><Lean signal={b.market_signal} />
         {b.inflation != null && <><br />Inflation {fmt(b.inflation, 1)}% vs target {b.inflation_target}%</>}
       </div>
@@ -61,6 +63,11 @@ export default function Calendar({ calendar, onRefreshCalendar }) {
     setPick(p);
     if (phone) details.current?.scrollIntoView({ behavior: "smooth", block: "center" }); // the details sit further down
   };
+  const releases = useMemo(() => {
+    const by = {};
+    (calendar?.us_releases || []).forEach((r) => (by[r.label] ||= []).push(r.date));
+    return Object.entries(by).map(([label, dates]) => ({ label, dates })).sort((a, b) => a.dates[0].localeCompare(b.dates[0]));
+  }, [calendar]);
   const today = calendar?.today;
 
   const months = useMemo(() => {
@@ -137,13 +144,13 @@ export default function Calendar({ calendar, onRefreshCalendar }) {
           </Card></div>
         )}
         <Card>
-          <Title sub="Next 90 days, from the FRED release calendar. These are the numbers that move rate expectations.">Upcoming US data releases</Title>
-          {calendar.us_releases?.length ? calendar.us_releases.slice(0, 18).map((r, i) => (
-            <div key={i} style={{ display: "grid", gridTemplateColumns: "130px 1fr", fontSize: 12, padding: "5px 0", borderBottom: `1px solid ${UI.bg}` }}>
-              <span style={{ color: UI.text2, fontFamily: UI.mono }}>{nice(r.date).replace(/ \d{4}$/, "")}</span>
-              <span style={{ color: UI.text }} title={r.official_name}>{r.label}</span>
-            </div>)) : <Note>{calendar.us_releases_error ? `Not available: ${calendar.us_releases_error}`
-              : calendar.live ? "FRED returned no upcoming release dates at the last update." : "Appears after REFRESH DATA (needs your FRED key)."}</Note>}
+          <Title sub="Next 90 days, soonest first, from the agencies' 2027 schedules and FRED. These are the numbers that move rate expectations.">Upcoming US data releases</Title>
+          {releases.length ? releases.map(({ label, dates }) => (
+            <div key={label} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, fontSize: 12, padding: "6px 0", borderBottom: `1px solid ${UI.bg}` }}>
+              <span style={{ color: UI.text }}>{label}</span>
+              <span style={{ whiteSpace: "nowrap", color: UI.text3 }}><b style={{ color: UI.text, fontWeight: 600 }}>{nice(dates[0]).replace(/ \d{4}$/, "")}</b>
+                {dates.slice(1, 3).map((d) => ` · ${dayMonth(d)}`)}</span>
+            </div>)) : <Note>No dates known for the next 90 days.</Note>}
         </Card>
       </div>
 
